@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room Yeet</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #10131b;
+      color: #fff8e8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 18% 12%, rgba(255, 211, 128, 0.18), transparent 30%),
+        radial-gradient(circle at 78% 18%, rgba(108, 190, 255, 0.15), transparent 30%),
+        linear-gradient(180deg, #1c2233, #0c0e14);
+      overflow-x: hidden;
+    }
+
+    main {
+      width: min(1180px, calc(100vw - 24px));
+      margin: 0 auto;
+      padding: 18px 0 22px;
+    }
+
+    header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(42px, 8vw, 90px);
+      line-height: 0.86;
+      letter-spacing: 0;
+      color: #fff1ba;
+      text-shadow: 0 4px 0 #4a2c19, 0 0 28px rgba(255, 205, 104, 0.34);
+    }
+
+    p {
+      margin: 8px 0 0;
+      max-width: 710px;
+      color: #d9d8df;
+      line-height: 1.45;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 285px;
+      gap: 12px;
+      align-items: start;
+    }
+
+    .frame {
+      border: 1px solid rgba(255, 241, 186, 0.22);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #171a24;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.34), inset 0 0 0 1px rgba(255,255,255,0.03);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #202438;
+      cursor: crosshair;
+    }
+
+    aside {
+      display: grid;
+      gap: 10px;
+    }
+
+    .panel {
+      border: 1px solid rgba(255, 241, 186, 0.18);
+      border-radius: 8px;
+      padding: 12px;
+      background: rgba(18, 22, 34, 0.9);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.025);
+    }
+
+    .label {
+      color: #ffcf79;
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .big {
+      margin-top: 5px;
+      font-size: 30px;
+      font-weight: 950;
+      color: #fff1ba;
+      line-height: 1;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    button {
+      width: 100%;
+      min-height: 44px;
+      border: 0;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #ffcf79, #ff7a7a);
+      color: #1b1010;
+      font-weight: 950;
+      cursor: pointer;
+      box-shadow: 0 12px 28px rgba(255, 122, 122, 0.18);
+    }
+
+    button.secondary {
+      background: #22283a;
+      color: #fff8e8;
+      border: 1px solid rgba(255, 241, 186, 0.22);
+      box-shadow: none;
+    }
+
+    @media (max-width: 900px) {
+      header { display: block; }
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Room Yeet</h1>
+        <p>Pull random junk from the mystery backpack, aim, and launch it across your room. Soft stuff bounces. Heavy stuff obliterates. The room is absolutely not getting its security deposit back.</p>
+      </div>
+      <button id="pull">Pull Random Thing</button>
+    </header>
+
+    <section class="layout">
+      <div class="frame">
+        <canvas id="game" width="1120" height="630"></canvas>
+      </div>
+      <aside>
+        <div class="row">
+          <div class="panel">
+            <div class="label">Chaos</div>
+            <div class="big" id="score">0</div>
+          </div>
+          <div class="panel">
+            <div class="label">Throws</div>
+            <div class="big" id="throws">0</div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="label">Current Thing</div>
+          <div class="big" id="thing">None</div>
+        </div>
+        <div class="panel">
+          <div class="label">Status</div>
+          <p id="status">Click Pull Random Thing, then drag on the room to aim and release to throw.</p>
+        </div>
+        <button id="restart" class="secondary">Repair Room</button>
+      </aside>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const throwsEl = document.getElementById("throws");
+    const thingEl = document.getElementById("thing");
+    const statusEl = document.getElementById("status");
+    const W = canvas.width;
+    const H = canvas.height;
+    let objects = [];
+    let projectiles = [];
+    let chunks = [];
+    let dust = [];
+    let current = null;
+    let aim = null;
+    let score = 0;
+    let throws = 0;
+    let audio;
+    let last = performance.now();
+
+    const launcher = { x: 138, y: 462 };
+    const itemTypes = [
+      { name: "Pillow", kind: "soft", mass: 0.8, bounce: 0.78, damage: 9, color: "#dfe9ff", size: 34, sound: "poof" },
+      { name: "Sock Ball", kind: "soft", mass: 0.55, bounce: 0.9, damage: 5, color: "#b7f7ce", size: 24, sound: "boing" },
+      { name: "Rubber Duck", kind: "soft", mass: 0.7, bounce: 0.86, damage: 8, color: "#ffd84d", size: 25, sound: "squeak" },
+      { name: "Book", kind: "medium", mass: 1.5, bounce: 0.36, damage: 22, color: "#5aa7ff", size: 30, sound: "thud" },
+      { name: "Soda Can", kind: "medium", mass: 1.1, bounce: 0.42, damage: 18, color: "#ff5f6d", size: 22, sound: "clink" },
+      { name: "Brick", kind: "heavy", mass: 2.6, bounce: 0.18, damage: 55, color: "#b85f42", size: 32, sound: "smash" },
+      { name: "Bowling Ball", kind: "heavy", mass: 3.4, bounce: 0.12, damage: 75, color: "#2a2c38", size: 38, sound: "boom" },
+      { name: "Golden Anvil", kind: "legendary", mass: 4.2, bounce: 0.08, damage: 110, color: "#ffd166", size: 42, sound: "kaboom" }
+    ];
+
+    function rect(x, y, w, h, extra = {}) {
+      return { x, y, w, h, vx: 0, vy: 0, angle: 0, av: 0, alive: true, ...extra };
+    }
+
+    function reset() {
+      objects = [
+        rect(640, 203, 250, 26, { type: "shelf", hp: 85, max: 85, color: "#87552e", fixed: true }),
+        rect(690, 145, 45, 58, { type: "flower pot", hp: 32, max: 32, color: "#c06445", fragile: true }),
+        rect(760, 150, 38, 50, { type: "glass vase", hp: 22, max: 22, color: "#85d8ff", fragile: true, glass: true }),
+        rect(825, 158, 50, 42, { type: "trophy", hp: 45, max: 45, color: "#ffc857", fragile: true }),
+        rect(910, 345, 78, 115, { type: "lamp", hp: 40, max: 40, color: "#ffc66d", fragile: true }),
+        rect(520, 378, 160, 82, { type: "laundry basket", hp: 65, max: 65, color: "#7bdff2" }),
+        rect(340, 355, 116, 105, { type: "mini fridge", hp: 95, max: 95, color: "#d7e7f5" }),
+        rect(720, 424, 260, 36, { type: "desk", hp: 115, max: 115, color: "#5a3925" }),
+        rect(782, 374, 56, 50, { type: "monitor", hp: 58, max: 58, color: "#171a24", glass: true }),
+        rect(1000, 220, 54, 240, { type: "window", hp: 38, max: 38, color: "#84c9ff", glass: true, fixed: true }),
+        rect(570, 92, 34, 368, { type: "wall poster", hp: 18, max: 18, color: "#ff8fab", fixed: true })
+      ];
+      projectiles = [];
+      chunks = [];
+      dust = [];
+      current = null;
+      aim = null;
+      score = 0;
+      throws = 0;
+      thingEl.textContent = "None";
+      statusEl.textContent = "Click Pull Random Thing, then drag on the room to aim and release to throw.";
+      updateUI();
+    }
+
+    function initAudio() {
+      if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === "suspended") audio.resume();
+    }
+
+    function tone(freq, duration, type = "sine", volume = 0.04) {
+      if (!audio) return;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audio.currentTime);
+      gain.gain.setValueAtTime(0, audio.currentTime);
+      gain.gain.linearRampToValueAtTime(volume, audio.currentTime + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + duration + 0.02);
+    }
+
+    function pullRandom() {
+      initAudio();
+      const roll = Math.random();
+      let pool = itemTypes;
+      if (roll > 0.94) pool = itemTypes.filter(i => i.kind === "legendary");
+      else if (roll > 0.66) pool = itemTypes.filter(i => i.kind === "heavy");
+      else if (roll > 0.36) pool = itemTypes.filter(i => i.kind === "medium");
+      else pool = itemTypes.filter(i => i.kind === "soft");
+      current = { ...pool[Math.floor(Math.random() * pool.length)] };
+      thingEl.textContent = current.name;
+      statusEl.textContent = "Loaded: " + current.name + ". Drag backward, release, enjoy the impact.";
+      tone(260, 0.06, "triangle", 0.03);
+      setTimeout(() => tone(current.kind === "heavy" ? 170 : 420, 0.07, "sine", 0.025), 70);
+    }
+
+    function throwCurrent(powerX, powerY) {
+      if (!current) pullRandom();
+      const speed = Math.hypot(powerX, powerY);
+      if (speed < 3) return;
+      projectiles.push({
+        x: launcher.x,
+        y: launcher.y,
+        vx: powerX / current.mass,
+        vy: powerY / current.mass,
+        r: current.size,
+        item: current,
+        angle: 0,
+        av: (Math.random() - 0.5) * 0.38,
+        life: 1
+      });
+      throws++;
+      statusEl.textContent = "YEET: " + current.name;
+      tone(330 + Math.min(500, speed * 3), 0.04, "triangle", 0.035);
+      current = null;
+      thingEl.textContent = "None";
+      updateUI();
+    }
+
+    function step(dt) {
+      for (const p of projectiles) {
+        p.vy += 0.55;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.angle += p.av;
+        p.vx *= 0.993;
+        p.vy *= 0.993;
+
+        if (p.y + p.r > 566) {
+          p.y = 566 - p.r;
+          p.vy *= -p.item.bounce;
+          p.vx *= 0.86;
+          p.av *= 0.82;
+          impactSound(p.item, Math.abs(p.vy) + Math.abs(p.vx) * 0.35);
+          makeDust(p.x, p.y + p.r, "#d9c0a5", 8);
+          if (Math.abs(p.vy) < 1.4 && Math.abs(p.vx) < 1.2) p.life -= 0.02;
+        }
+        if (p.x - p.r < 0 || p.x + p.r > W) {
+          p.vx *= -p.item.bounce;
+          p.x = Math.max(p.r, Math.min(W - p.r, p.x));
+          impactSound(p.item, Math.abs(p.vx));
+        }
+
+        for (const o of objects) {
+          if (!o.alive) continue;
+          if (circleRect(p, o)) {
+            const speed = Math.hypot(p.vx, p.vy);
+            const damage = p.item.damage * Math.min(1.8, speed / 18);
+            hitObject(o, damage, p.item, p.x, p.y);
+            p.vx *= -p.item.bounce * 0.75;
+            p.vy *= -p.item.bounce * 0.75;
+            p.av += (Math.random() - 0.5) * 0.3;
+          }
+        }
+        if (p.y > H + 100 || p.life <= 0) p.life = 0;
+      }
+      projectiles = projectiles.filter(p => p.life > 0);
+
+      for (const c of chunks) {
+        c.vy += 0.42;
+        c.x += c.vx;
+        c.y += c.vy;
+        c.angle += c.av;
+        c.life -= dt * 0.18;
+      }
+      chunks = chunks.filter(c => c.y < H + 140 && c.life > 0);
+
+      for (const d of dust) {
+        d.x += d.vx;
+        d.y += d.vy;
+        d.vy += 0.04;
+        d.life -= dt * 1.4;
+      }
+      dust = dust.filter(d => d.life > 0);
+    }
+
+    function hitObject(o, damage, item, x, y) {
+      o.hp -= damage;
+      o.vx += item.mass * 0.35;
+      o.vy -= item.mass * 0.16;
+      o.angle += (Math.random() - 0.5) * 0.08;
+      makeDust(x, y, item.color, item.kind === "heavy" ? 18 : 8);
+      impactSound(item, damage);
+      if (item.kind === "soft" && o.fragile && o.hp > 0) {
+        statusEl.textContent = item.name + " bounced off the " + o.type + ". It resisted.";
+      } else {
+        statusEl.textContent = item.name + " hit the " + o.type + ".";
+      }
+      if (o.hp <= 0) breakObject(o, item);
+    }
+
+    function breakObject(o, item) {
+      o.alive = false;
+      const points = Math.round(o.max + item.damage);
+      score += points;
+      statusEl.textContent = item.name + " destroyed the " + o.type + ". So satisfying.";
+      const amount = o.glass ? 34 : o.fragile ? 26 : 18;
+      for (let i = 0; i < amount; i++) {
+        chunks.push({
+          x: o.x + Math.random() * o.w,
+          y: o.y + Math.random() * o.h,
+          w: 8 + Math.random() * 18,
+          h: 6 + Math.random() * 14,
+          vx: (Math.random() - 0.4) * (o.glass ? 9 : 6),
+          vy: -Math.random() * (o.glass ? 8 : 5),
+          angle: Math.random() * Math.PI,
+          av: (Math.random() - 0.5) * 0.24,
+          color: o.glass ? "#b8efff" : o.color,
+          life: 1
+        });
+      }
+      makeDust(o.x + o.w / 2, o.y + o.h / 2, o.glass ? "#dff8ff" : o.color, 36);
+      if (o.glass) {
+        tone(820, 0.05, "sine", 0.045);
+        setTimeout(() => tone(1220, 0.06, "triangle", 0.034), 30);
+      } else {
+        tone(120, 0.08, "sawtooth", 0.05);
+        setTimeout(() => tone(70, 0.12, "sine", 0.045), 55);
+      }
+      updateUI();
+    }
+
+    function impactSound(item, force) {
+      if (!audio || force < 3) return;
+      if (item.sound === "poof") tone(170, 0.035, "sine", 0.018);
+      if (item.sound === "boing") tone(520, 0.06, "triangle", 0.024);
+      if (item.sound === "squeak") tone(880, 0.055, "sine", 0.022);
+      if (item.sound === "thud") tone(120, 0.055, "triangle", 0.035);
+      if (item.sound === "clink") tone(900, 0.035, "sine", 0.026);
+      if (item.sound === "smash") tone(92, 0.08, "sawtooth", 0.045);
+      if (item.sound === "boom") tone(58, 0.14, "sine", 0.055);
+      if (item.sound === "kaboom") {
+        tone(48, 0.16, "sawtooth", 0.06);
+        setTimeout(() => tone(310, 0.08, "triangle", 0.04), 65);
+      }
+    }
+
+    function makeDust(x, y, color, amount) {
+      for (let i = 0; i < amount; i++) {
+        dust.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 7,
+          vy: (Math.random() - 0.8) * 7,
+          r: 2 + Math.random() * 5,
+          color,
+          life: 0.35 + Math.random() * 0.6
+        });
+      }
+    }
+
+    function circleRect(c, r) {
+      const px = Math.max(r.x, Math.min(c.x, r.x + r.w));
+      const py = Math.max(r.y, Math.min(c.y, r.y + r.h));
+      return Math.hypot(c.x - px, c.y - py) < c.r;
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      drawRoom();
+      drawObjects();
+      drawProjectiles();
+      drawChunks();
+      drawDust();
+      drawLauncher();
+      drawAim();
+    }
+
+    function drawRoom() {
+      const wall = ctx.createLinearGradient(0, 0, 0, H);
+      wall.addColorStop(0, "#29304a");
+      wall.addColorStop(0.68, "#202438");
+      wall.addColorStop(0.69, "#70513a");
+      wall.addColorStop(1, "#3f2c21");
+      ctx.fillStyle = wall;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      for (let x = 0; x < W; x += 70) ctx.fillRect(x, 0, 2, 435);
+      ctx.fillStyle = "#2c1d15";
+      ctx.fillRect(0, 560, W, 70);
+      ctx.fillStyle = "rgba(255,255,255,0.06)";
+      for (let x = 0; x < W; x += 90) ctx.fillRect(x, 562, 58, 6);
+    }
+
+    function drawObjects() {
+      for (const o of objects) {
+        if (!o.alive) continue;
+        const crack = 1 - Math.max(0, o.hp / o.max);
+        ctx.save();
+        ctx.translate(o.x + o.w / 2, o.y + o.h / 2);
+        ctx.rotate(o.angle);
+        ctx.shadowColor = "rgba(0,0,0,0.4)";
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = o.color;
+        roundRect(-o.w / 2, -o.h / 2, o.w, o.h, o.glass ? 4 : 8);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "rgba(255,255,255,0.18)";
+        ctx.fillRect(-o.w / 2 + 6, -o.h / 2 + 6, Math.max(8, o.w * 0.25), 5);
+        if (crack > 0.22) {
+          ctx.strokeStyle = o.glass ? "#ffffff" : "#21130d";
+          ctx.lineWidth = 2 + crack * 3;
+          ctx.beginPath();
+          ctx.moveTo(-o.w * 0.2, -o.h * 0.35);
+          ctx.lineTo(o.w * 0.06, -o.h * 0.04);
+          ctx.lineTo(-o.w * 0.02, o.h * 0.25);
+          ctx.lineTo(o.w * 0.24, o.h * 0.42);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    function drawProjectiles() {
+      for (const p of projectiles) drawItem(p.x, p.y, p.r, p.angle, p.item);
+    }
+
+    function drawItem(x, y, r, angle, item) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.shadowColor = item.color;
+      ctx.shadowBlur = item.kind === "legendary" ? 22 : 8;
+      ctx.fillStyle = item.color;
+      if (item.name.includes("Pillow")) {
+        roundRect(-r, -r * 0.65, r * 2, r * 1.3, 12);
+        ctx.fill();
+      } else if (item.name.includes("Brick")) {
+        roundRect(-r, -r * 0.58, r * 2, r * 1.16, 4);
+        ctx.fill();
+        ctx.fillStyle = "rgba(60,20,14,0.32)";
+        ctx.fillRect(-r * 0.9, -3, r * 1.8, 5);
+      } else if (item.name.includes("Anvil")) {
+        ctx.beginPath();
+        ctx.moveTo(-r, -r * 0.2);
+        ctx.lineTo(-r * 0.45, -r * 0.75);
+        ctx.lineTo(r * 0.5, -r * 0.75);
+        ctx.lineTo(r, -r * 0.2);
+        ctx.lineTo(r * 0.55, r * 0.5);
+        ctx.lineTo(-r * 0.65, r * 0.5);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(255,255,255,0.42)";
+      ctx.beginPath();
+      ctx.arc(-r * 0.25, -r * 0.3, Math.max(4, r * 0.18), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawChunks() {
+      for (const c of chunks) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, c.life);
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.angle);
+        ctx.fillStyle = c.color;
+        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawDust() {
+      for (const d of dust) {
+        ctx.globalAlpha = Math.max(0, d.life);
+        ctx.fillStyle = d.color;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawLauncher() {
+      ctx.fillStyle = "#36405f";
+      roundRect(70, 420, 110, 104, 18);
+      ctx.fill();
+      ctx.fillStyle = "#ffcf79";
+      ctx.font = "900 16px system-ui";
+      ctx.fillText("MYSTERY", 83, 454);
+      ctx.fillText("BACKPACK", 80, 476);
+      ctx.fillStyle = "#1a1d2a";
+      ctx.beginPath();
+      ctx.arc(launcher.x, launcher.y, 18, 0, Math.PI * 2);
+      ctx.fill();
+      if (current) drawItem(launcher.x, launcher.y - 44, current.size, performance.now() / 380, current);
+    }
+
+    function drawAim() {
+      if (!aim || !current) return;
+      const dx = aim.startX - aim.x;
+      const dy = aim.startY - aim.y;
+      ctx.strokeStyle = "#fff1ba";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 9]);
+      ctx.beginPath();
+      ctx.moveTo(launcher.x, launcher.y);
+      ctx.lineTo(launcher.x + dx * 0.8, launcher.y + dy * 0.8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function updateUI() {
+      scoreEl.textContent = score;
+      throwsEl.textContent = throws;
+    }
+
+    function pointerPos(e) {
+      const r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+    }
+
+    canvas.addEventListener("pointerdown", e => {
+      initAudio();
+      if (!current) pullRandom();
+      const p = pointerPos(e);
+      aim = { startX: p.x, startY: p.y, x: p.x, y: p.y };
+    });
+    canvas.addEventListener("pointermove", e => {
+      if (!aim) return;
+      const p = pointerPos(e);
+      aim.x = p.x;
+      aim.y = p.y;
+    });
+    canvas.addEventListener("pointerup", e => {
+      if (!aim) return;
+      const p = pointerPos(e);
+      aim.x = p.x;
+      aim.y = p.y;
+      throwCurrent((aim.startX - aim.x) * 0.52, (aim.startY - aim.y) * 0.52);
+      aim = null;
+    });
+    canvas.addEventListener("pointerleave", () => aim = null);
+
+    document.getElementById("pull").addEventListener("click", pullRandom);
+    document.getElementById("restart").addEventListener("click", reset);
+
+    function loop(now) {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      step(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    reset();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
